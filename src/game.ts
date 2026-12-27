@@ -1,15 +1,16 @@
 "use strict";
+// 這是原始碼：改完執行 npm run build 產生根目錄的 game.js，不要直接改那個檔。
 // ===== 想改內容改這裡 =====
 const BOTTLE = 4, DRUM = 200; // 每瓶、每桶的公升數
 // 管制量：經濟部「工廠危險物品申報辦法」（113.04.24 修正）附表一。group 是申報表（附表二）的範圍代碼
-const LAW = {
+const LAW: Record<LawId, Law> = {
   alcohol: { group: 4, name: "酒精類", limit: 400, unit: "L" },
   petro1w: { group: 4, name: "第一石油類（水溶性）", limit: 400, unit: "L" },
   oxidizer: { group: 6, name: "過氧化氫", limit: 300, unit: "kg" },
 };
 // 清點順序。bottles 是置物架上要放的瓶子，可用編號：下層 01–08、上層 17–24，都是前排由左到右。
 // bottleColor、drumColor 是平常的瓶色和桶色，沒寫就代表沒有這種包裝（過氧化氫碰到金屬會加速分解，不放鐵桶）
-const CHEMS = [
+const CHEMS: Chem[] = [
   {
     id: "ipa", name: "異丙醇", look: "白色", law: "alcohol", bottleColor: [0.93, 0.93, 0.9], drumColor: [0.86, 0.87, 0.85], bottles: ["Bottle_18", "Bottle_20", "Bottle_23"],
     why: "閃火點 12 °C，是易燃液體；它是碳原子數 3 的醇，管制量看「酒精類」。",
@@ -25,7 +26,7 @@ const CHEMS = [
   },
 ];
 // 只放在現場、有文件可以看，但不出題的化學品
-const EXTRA = [
+const EXTRA: Chem[] = [
   {
     id: "ethanol", name: "乙醇", look: "藍色", law: "alcohol", bottleColor: [0.16, 0.4, 0.78], drumColor: [0.08, 0.26, 0.64], bottles: ["Bottle_06", "Bottle_08"],
   },
@@ -39,7 +40,7 @@ const PASS_SCORE = 9;
 const SHOTS = { room: [-0.1, 0, 2.7, 2.2], rack: [0.1, 0.06, 1.7, 0.93], drums: [-2.1, 0.16, 2.1, 1.18] };
 // ==========================
 
-const $ = id => document.getElementById(id);
+const $ = <K extends string>(id: K) => document.getElementById(id) as unknown as PageElement<K>;
 // 查表用：依範圍代碼 1 到 6 排列，名稱出自第 2 條和附表二，危害碼是 SDS 上常見的對應
 const GROUP_TABLE = [
   ["氧化性固體", "固體，H271、H272"],
@@ -57,31 +58,31 @@ const LIMIT_TABLE = [
 ];
 
 // ---- 現場的容器
-const chemOf = id => ALL.find(c => c.id === id);
-function makeItem(name, chem) {
+const chemOf = (id: string) => ALL.find(c => c.id === id)!;
+function makeItem(name: string, chem: Chem): Item {
   const drum = name.startsWith("Drum_");
   return { name, chem, color: drum ? chem.drumColor : chem.bottleColor, view: drum ? "drums" : "rack", liters: drum ? DRUM : BOTTLE };
 }
-const practiceItems = () => [
+const practiceItems = (): Item[] => [
   ...ALL.flatMap(c => c.bottles.map(name => makeItem(name, c))),
   ...DRUMS.map((id, i) => makeItem("Drum_" + (i + 1), chemOf(id))),
 ];
-const random = n => Math.floor(Math.random() * n);
-function shuffle(list) {
+const random = (n: number) => Math.floor(Math.random() * n);
+function shuffle<T>(list: T[]) {
   for (let i = list.length - 1; i > 0; i--) { const j = random(i + 1); [list[i], list[j]] = [list[j], list[i]]; }
   return list;
 }
 // step：0 = 看文件，1..N = 清點並判斷第 N 種，N+1 = 完成
-let items = [], step = 0, view = "rack", picked = [], hinted = [], hints = 0;
-let read = new Set(), answers = {}, openId, messageTimer, sheet, note, scene, hover = "", flash = {};
-const item = name => items.find(x => x.name === name);
-const itemsOf = c => items.filter(x => x.chem === c);
+let items: Item[] = [], step = 0, view: ViewName = "rack", picked: string[] = [], hinted: string[] = [], hints = 0;
+let read = new Set<string>(), answers: Record<string, Answer> = {}, openId: string | undefined, messageTimer: number | undefined, sheet: Record<string, SdsItem>, note: string, scene: Awaited<ReturnType<typeof loadScene>>, hover = "", flash: { name?: string; until?: number } = {};
+const item = (name: string) => items.find(x => x.name === name)!;
+const itemsOf = (c: Chem) => items.filter(x => x.chem === c);
 const target = () => CHEMS[step - 1];
-const locked = x => CHEMS.slice(0, Math.max(step - 1, 0)).includes(x.chem);
+const locked = (x: Item) => CHEMS.slice(0, Math.max(step - 1, 0)).includes(x.chem);
 const playing = () => step > 0 ? !!target() : read.size > 0;
 
 // 數量、管制量和正確答案。法規是「達管制量以上」，剛好等於也算
-function facts(c) {
+function facts(c: Chem) {
   const law = LAW[c.law], list = itemsOf(c), liters = list.reduce((sum, x) => sum + x.liters, 0);
   const density = parseFloat(sheet[c.id].props["比重"]);
   const amount = law.unit === "kg" ? liters * density : liters;
@@ -106,12 +107,12 @@ function save() {
 }
 function restore() {
   try {
-    const s = JSON.parse(localStorage.getItem(SAVE));
+    const s: Progress | null = JSON.parse(localStorage.getItem(SAVE)!);
     const list = s?.items.map(([name, id]) => makeItem(name, chemOf(id)));
     if (!list || list.some(x => !x.chem)) return;
     setLayout(list);
-    ({ step, view, picked, hints, answers, openId } = s);
-    read = new Set(s.read); savedPart = s.part;
+    ({ step, view, picked, hints, answers, openId } = s!);
+    read = new Set(s!.read); savedPart = s!.part;
   } catch { /* 存檔壞了就當作沒有 */ }
 }
 function resume() {
@@ -120,8 +121,8 @@ function resume() {
 }
 
 // ---- 點選區：透明按鈕蓋在 3D 物件上，滑鼠、觸控、鍵盤都能用
-const spots = {};
-function addSpot(name, inView, onclick) {
+const spots: Record<string, HTMLButtonElement> = {};
+function addSpot(name: string, inView: ViewName, onclick: () => void) {
   const el = document.createElement("button");
   el.type = "button"; el.className = "spot"; el.dataset.view = inView;
   el.innerHTML = '<span class="num"></span><span class="arrow"></span>';
@@ -133,7 +134,7 @@ function addSpot(name, inView, onclick) {
 }
 addSpot("SDS_Holder", "rack", () => openDoc((DOCS.find(d => !read.has(d.id)) ?? target() ?? DOCS[0]).id));
 spots.SDS_Holder.setAttribute("aria-label", "SDS 安全資料表架");
-function setLayout(list) {
+function setLayout(list: Item[]) {
   items = list; hover = "";
   for (const name in spots) if (name !== "SDS_Holder") { spots[name].remove(); delete spots[name]; }
   for (const x of items) addSpot(x.name, x.view, () => pick(x));
@@ -141,25 +142,25 @@ function setLayout(list) {
   drawn = "";
 }
 
-function say(text) {
+function say(text: string) {
   clearTimeout(messageTimer);
   $("message").textContent = text;
   if (text) messageTimer = setTimeout(() => ($("message").textContent = ""), 4000);
 }
 // 點到哪一個，就把它的標籤放大，不用自己縮放畫面
-function showLabel(x, state, kind = "") {
+function showLabel(x: Item, state: string, kind = "") {
   const s = sheet[x.chem.id], box = $("label");
   box.hidden = false; box.className = kind; box.dataset.view = x.view;
-  box.querySelector("img").src = "scene/textures/" + s.label;
-  box.querySelector("p").innerHTML = `<b>${s.name}</b><span>${x.liters} L ${x.view === "drums" ? "鐵桶" : "瓶裝"}</span><em>${state}</em>`;
+  box.querySelector("img")!.src = "scene/textures/" + s.label;
+  box.querySelector("p")!.innerHTML = `<b>${s.name}</b><span>${x.liters} L ${x.view === "drums" ? "鐵桶" : "瓶裝"}</span><em>${state}</em>`;
 }
 const hideLabel = () => { $("label").hidden = true; };
 
-const stepList = (names, now) => names.map((n, i) =>
+const stepList = (names: string[], now: number) => names.map((n, i) =>
   `<li class="${i < now ? "done" : i === now ? "now" : ""}"${i === now ? ' aria-current="step"' : ""}>${i < now ? "✓ " : ""}${n}</li>`).join("");
 // 這一種化學品看過哪幾區。點了東西、另一區還沒看，就提示要切過去；不管那一區有沒有都會提示，才不會洩漏答案
-const VIEW_NAMES = { rack: "置物架", drums: "鐵桶區" };
-let seen = new Set(), seenStep;
+const VIEW_NAMES: Record<string, string> = { rack: "置物架", drums: "鐵桶區" };
+let seen = new Set<string>(), seenStep: number;
 function update() {
   const t = target();
   if (seenStep !== step) { seen = new Set(); seenStep = step; }
@@ -172,25 +173,25 @@ function update() {
   $("tools").hidden = $("views").hidden = !t;
   stage.dataset.view = view;
   $("tally").innerHTML = `已點 <b>${picked.length}</b> 個`;
-  for (const b of $("views").children) {
-    b.setAttribute("aria-pressed", b.dataset.view === view);
+  for (const b of $("views").children as HTMLCollectionOf<HTMLElement>) {
+    b.setAttribute("aria-pressed", (b.dataset.view === view) as unknown as string);
     b.classList.toggle("go", b.dataset.view === go);
-    b.querySelector("b").textContent = picked.filter(n => item(n).view === b.dataset.view).length || "";
+    b.querySelector("b")!.textContent = (picked.filter(n => item(n).view === b.dataset.view).length || "") as string;
   }
   for (const el of Object.values(spots)) el.hidden = el.dataset.view !== view;
-  spots.SDS_Holder.querySelector(".arrow").textContent = step === 0 ? "▼" : "";
+  spots.SDS_Holder.querySelector(".arrow")!.textContent = step === 0 ? "▼" : "";
   for (const x of items) {
     const el = spots[x.name], n = picked.indexOf(x.name) + 1;
-    el.querySelector(".num").textContent = locked(x) ? "✓" : n || "";
-    el.querySelector(".num").className = `num ${locked(x) ? "done" : ""}`;
-    el.querySelector(".arrow").textContent = hinted.includes(x.name) ? "▼" : "";
+    el.querySelector(".num")!.textContent = (locked(x) ? "✓" : n || "") as string;
+    el.querySelector(".num")!.className = `num ${locked(x) ? "done" : ""}`;
+    el.querySelector(".arrow")!.textContent = hinted.includes(x.name) ? "▼" : "";
     el.setAttribute("aria-label", `${x.chem.name} ${x.liters} L${locked(x) ? "，已清點完成" : n ? "，已點選" : ""}`);
   }
   save();
 }
 
 // 輪到下一種化學品時，先跳出視窗說明要做什麼。不說有幾個，數量要自己清點
-function showTask() {
+function showTask(): void {
   const t = target();
   showGoal({ no: `第 ${step} 種，共 ${CHEMS.length} 種`, title: `找出所有的${t.name}`, chem: t.id, ok: "確認，開始找", steps: [
     `點選<b>${t.look}</b>、貼著<b>${t.name}</b>標籤的容器。`,
@@ -198,7 +199,7 @@ function showTask() {
     "全部點完後，按「<b>數好了</b>」。"] });
 }
 // 說明現在要做什麼的視窗，兩關共用。chem 是要放標籤圖的化學品，沒有就不放圖
-function showGoal({ no, title, chem, steps, ok }) {
+function showGoal({ no, title, chem, steps, ok }: Goal) {
   $("task-no").textContent = no;
   $("task-title").textContent = title;
   $("task-img").hidden = !chem;
@@ -208,7 +209,7 @@ function showGoal({ no, title, chem, steps, ok }) {
   $("task").showModal();
 }
 
-function pick(x) {
+function pick(x: Item) {
   const t = target();
   if (step === 0) return say("先看完牆上的 SDS 文件，再來清點。");
   if (!t || locked(x)) return showLabel(x, locked(x) ? "已清點完成" : "這次不用清點");
@@ -252,10 +253,10 @@ function giveHint() {
 }
 
 // ---- 計算機：先乘除後加減
-function calc(text) {
+function calc(text: string) {
   const t = text.match(/\d+\.?\d*|\.\d+|[+−×÷]/g) || [];
   if (t.join("") !== text || t.length % 2 === 0 || t.some((x, i) => /[+−×÷]/.test(x) !== (i % 2 === 1))) return NaN;
-  let sum = 0, term = +t[0];
+  let sum = 0, term = +t[0]!;
   for (let i = 1; i < t.length; i += 2) {
     const n = +t[i + 1];
     if (t[i] === "×") term *= n;
@@ -265,7 +266,7 @@ function calc(text) {
   return +(sum + term).toFixed(6);
 }
 let expr = "", fresh = false; // fresh：剛按過等號，再按數字就重新開始
-function press(key) {
+function press(key: string): void {
   const last = expr.slice(-1), op = /[+−×÷]/;
   $("judge-note").textContent = "";
   if (key === "C") { expr = ""; $("calc-past").textContent = ""; }
@@ -288,23 +289,23 @@ function press(key) {
   $("calc-now").textContent = expr || "0";
 }
 // 點題目裡的數字：直接帶進計算機，取代正在打的那個數字
-const pressNumber = n => { if (fresh) { expr = ""; fresh = false; } expr = expr.replace(/[\d.]+$/, ""); press(n); };
+const pressNumber = (n: string) => { if (fresh) { expr = ""; fresh = false; } expr = expr.replace(/[\d.]+$/, ""); press(n); };
 
-const KIND = n => `第${"一二三四五六"[n - 1]}類`; // 第 n 類就是申報表的範圍代碼 n
+const KIND = (n: number) => `第${"一二三四五六"[n - 1]}類`; // 第 n 類就是申報表的範圍代碼 n
 // ---- 判斷題三步：第幾類 → 算現有量 → 有沒有達到管制量
-const PARTS = ["group", "amount", "over"], SCORED = ["count", ...PARTS];
-let part, choice, judged, tries;
-const choices = (list, cls = "") => `<div class="choices ${cls}" role="group">${list.map((s, i) => `<button type="button" data-choice="${i}" aria-pressed="false">${s}</button>`).join("")}</div>`;
-const lookup = (title, head, rows, open = false) => `<details class="lookup${title.includes("管制量") ? " limits" : ""}"${open ? " open" : ""}><summary>${title}</summary><table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(x => `<td>${x}</td>`).join("")}</tr>`).join("")}</tbody></table></details>`;
+const PARTS: Part[] = ["group", "amount", "over"], SCORED: (keyof Answer)[] = ["count", ...PARTS];
+let part: Part, choice: number | undefined, judged: boolean, tries: number;
+const choices = (list: string[], cls = "") => `<div class="choices ${cls}" role="group">${list.map((s, i) => `<button type="button" data-choice="${i}" aria-pressed="false">${s}</button>`).join("")}</div>`;
+const lookup = (title: string, head: string[], rows: string[][], open = false) => `<details class="lookup${title.includes("管制量") ? " limits" : ""}"${open ? " open" : ""}><summary>${title}</summary><table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(x => `<td>${x}</td>`).join("")}</tr>`).join("")}</tbody></table></details>`;
 
-function openJudge(c, n = 0) {
+function openJudge(c: Chem, n = 0) {
   $("judge-title").textContent = `判斷：${c.name}`;
   $("judge").showModal();
   showPart(n);
 }
 
-function showPart(n) {
-  const c = target(), f = facts(c), num = (n, word) => `<button type="button" class="num-chip" data-num="${n}" aria-label="輸入 ${n}">${n}</button> ${word}`;
+function showPart(n: number): void {
+  const c = target(), f = facts(c), num = (n: number, word: string) => `<button type="button" class="num-chip" data-num="${n}" aria-label="輸入 ${n}">${n}</button> ${word}`;
   part = PARTS[n]; choice = undefined; judged = false; tries = 0; expr = ""; fresh = false; savedPart = -1;
   $("judge-part").innerHTML = stepList(["類別", "現有量", "管制量"], n);
   $("judge-body").innerHTML = part === "group" ? `<h3>這個化學品屬於第幾類？</h3>
@@ -330,23 +331,23 @@ function showPart(n) {
 }
 
 $("judge-body").onclick = e => {
-  const b = e.target.closest("button");
+  const b = (e.target as Element).closest("button");
   if (!b || judged) return;
   if (b.dataset.key) return press(b.dataset.key);
   if (b.dataset.num) return pressNumber(b.dataset.num);
-  choice = +b.dataset.choice;
-  for (const x of b.parentNode.children) x.setAttribute("aria-pressed", x === b);
+  choice = +b.dataset.choice!;
+  for (const x of b.parentNode!.children) x.setAttribute("aria-pressed", (x === b) as unknown as string);
   $("judge-note").textContent = "";
 };
 $("judge").addEventListener("keydown", e => {
   if (part !== "amount" || judged || e.ctrlKey || e.metaKey || e.altKey) return;
-  const key = { "*": "×", "/": "÷", "-": "−", Backspace: "⌫", Delete: "C" }[e.key] || e.key;
+  const key = ({ "*": "×", "/": "÷", "-": "−", Backspace: "⌫", Delete: "C" } as Record<string, string>)[e.key] || e.key;
   if (!/^[\d.+−×÷=⌫C]$/.test(key)) return;
   e.preventDefault();
   press(key);
 });
 
-function feedback(ok, text) {
+function feedback(ok: boolean, text: string) {
   $("feedback").innerHTML = `<b class="${ok ? "good" : "miss"}">${ok ? "答對" : "答錯"}</b>　${text}`;
   $("feedback").className = ok ? "right" : "wrong";
   $("feedback").hidden = false;
@@ -382,9 +383,9 @@ function submitJudge() {
     if (choice === undefined) { $("judge-note").textContent = "先選一個答案。"; return; }
     const right = part === "group" ? f.law.group - 1 : +f.over, ok = choice === right;
     a[part] ??= ok;
-    for (const b of $("judge-body").querySelectorAll("[data-choice]")) {
-      b.classList.toggle("right", +b.dataset.choice === right);
-      b.classList.toggle("wrong", +b.dataset.choice === choice && !ok);
+    for (const b of $("judge-body").querySelectorAll<HTMLElement>("[data-choice]")) {
+      b.classList.toggle("right", +b.dataset.choice! === right);
+      b.classList.toggle("wrong", +b.dataset.choice! === choice && !ok);
     }
     feedback(ok, part === "group" ? `${c.name}屬於${KIND(right + 1)}，${GROUP_TABLE[right][0]}。${c.why}`
       : `現有 ${f.text}，管制量 ${f.law.limit} ${f.law.unit}，${f.amount === f.law.limit ? "剛好等於也算達到" : f.over ? "達到了" : "沒有達到"}。`);
@@ -394,12 +395,12 @@ function submitJudge() {
   save();
 }
 
-const passText = ok => ok ? "✓ 過關" : "✗ 沒過關";
+const passText = (ok: boolean) => ok ? "✓ 過關" : "✗ 沒過關";
 function showResult() {
   const all = CHEMS.map(c => ({ c, f: facts(c), a: answers[c.id] ?? {} })), total = CHEMS.length * SCORED.length;
   const score = all.reduce((n, { a }) => n + SCORED.filter(k => a[k]).length, 0);
   const pass = score >= PASS_SCORE;
-  const cell = (ok, text) => `<td class="${ok ? "good" : "miss"}">${ok ? "✓" : "✗"} ${text}</td>`;
+  const cell = (ok: boolean | undefined, text: string) => `<td class="${ok ? "good" : "miss"}">${ok ? "✓" : "✗"} ${text}</td>`;
   $("result-pass").textContent = passText(pass);
   $("result-pass").className = `pass ${pass ? "good" : "miss"}`;
   $("score").textContent = `答對 ${score} / ${total} 題`;
@@ -419,8 +420,8 @@ function showResult() {
 
 // ---- 文件架上的文件：安全資料表＋法規
 const DOCS = [...ALL.map(c => ({ id: c.id, name: c.name })), { id: "law", name: "法規" }];
-function sdsHtml(s) {
-  const list = a => `<ul>${a.map(x => `<li>${x}</li>`).join("")}</ul>`;
+function sdsHtml(s: SdsItem) {
+  const list = (a: string[]) => `<ul>${a.map(x => `<li>${x}</li>`).join("")}</ul>`;
   // 螢光標示判斷時會用到的：主要危害碼、閃火點，用公斤算的才標比重
   const keys = ["閃火點", LAW[chemOf(s.id).law].unit === "kg" && "比重"];
   return `
@@ -434,7 +435,7 @@ function sdsHtml(s) {
     <p class="note">${note}</p>`;
 }
 
-function openDoc(id) {
+function openDoc(id: string): void {
   openId = id;
   read.add(id);
   $("tabs").innerHTML = DOCS.map(d =>
@@ -468,11 +469,11 @@ function start(skipDocs = false) {
   if (target()) showTask();
 }
 
-$("tabs").onclick = e => { const b = e.target.closest("button"); if (b) openDoc(b.dataset.id); };
+$("tabs").onclick = e => { const b = (e.target as Element).closest("button"); if (b) openDoc(b.dataset.id!); };
 $("doc-next").onclick = nextDoc;
 $("doc-close").onclick = () => $("doc").close();
 $("reread").onclick = $("judge-sds").onclick = () => openDoc(target().id);
-$("views").onclick = e => { const b = e.target.closest("button"); if (b) { view = b.dataset.view; hideLabel(); update(); } };
+$("views").onclick = e => { const b = (e.target as Element).closest("button"); if (b) { view = b.dataset.view as ViewName; hideLabel(); update(); } };
 $("confirm").onclick = confirmCount;
 $("task-ok").onclick = () => $("task").close();
 $("hint").onclick = giveHint;
@@ -481,12 +482,12 @@ $("judge-ok").onclick = submitJudge;
 $("restart").onclick = () => start(true);
 for (const id of ["judge", "result"]) $(id).addEventListener("cancel", e => e.preventDefault());
 // 看資料的視窗，點外面也能關
-for (const id of ["doc", "ref", "fullhelp"]) $(id).addEventListener("click", e => { if (e.target.id === id) $(id).close(); });
+for (const id of ["doc", "ref", "fullhelp"] as const) $(id).addEventListener("click", e => { if ((e.target as Element).id === id) $(id).close(); });
 
 // ---- 放大看標籤：雙指縮放、單指拖動；電腦用滾輪和滑鼠拖動
-const stage = $("stage"), zoom = { s: 1, x: 0, y: 0, max: 1 }, fingers = new Map();
-let dragged = false, startAt, startTime;
-function setZoom(s, x, y) {
+const stage = $("stage"), zoom = { s: 1, x: 0, y: 0, max: 1 }, fingers = new Map<number, { x: number; y: number }>();
+let dragged = false, startAt: number[], startTime: number;
+function setZoom(s: number, x: number, y: number) {
   zoom.s = Math.min(Math.max(s, 1), zoom.max);
   const edge = (1 - 1 / zoom.s) / 2; // 不拖出原本的畫面範圍
   zoom.x = Math.min(Math.max(x, -edge), edge);
@@ -495,9 +496,9 @@ function setZoom(s, x, y) {
 }
 const resetZoom = () => setZoom(1, 0, 0);
 // 螢幕座標 → 畫面比例，中心是 0，y 向上
-const at = (x, y) => { const r = stage.getBoundingClientRect(); return [(x - r.left) / r.width - 0.5, 0.5 - (y - r.top) / r.height]; };
+const at = (x: number, y: number) => { const r = stage.getBoundingClientRect(); return [(x - r.left) / r.width - 0.5, 0.5 - (y - r.top) / r.height]; };
 // 從 from 移到 to 並縮放 k 倍，手指下的東西跟著手指
-function moveZoom(from, to, k) {
+function moveZoom(from: number[], to: number[], k: number) {
   const s = Math.min(Math.max(zoom.s * k, 1), zoom.max);
   setZoom(s, zoom.x + from[0] / zoom.s - to[0] / s, zoom.y + from[1] / zoom.s - to[1] / s);
 }
@@ -529,14 +530,14 @@ window.addEventListener("pointermove", e => {
   const after = spread();
   moveZoom(before.mid, after.mid, before.gap > 10 ? after.gap / before.gap : 1);
 });
-for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, e => {
+for (const type of ["pointerup", "pointercancel"] as const) window.addEventListener(type, e => {
   // 等 click 事件過了才解除，拖動結束才不會誤點到瓶子
   if (fingers.delete(e.pointerId) && !fingers.size) setTimeout(() => { if (!fingers.size) dragged = false; }, 50);
 });
 stage.addEventListener("click", e => { if (dragged) { e.stopPropagation(); e.preventDefault(); } }, true);
 // 拖動後馬上輕點，瀏覽器有時會當成「停住滑動」而不送 click，所以手指放開時自己點
 stage.addEventListener("touchend", e => {
-  const b = e.target.closest("button");
+  const b = (e.target as Element).closest("button");
   if (!b || b.id === "full" || dragged || e.touches.length || !e.cancelable || pageZoomed() || e.timeStamp - startTime > 500) return;
   e.preventDefault();
   b.click();
@@ -552,20 +553,20 @@ $("unzoom").onclick = resetZoom;
 // ---- 畫面：看文件時拍整面牆，清點時自動拉近；切換置物架和鐵桶區時直接換畫面
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const GREEN = [0.2, 0.85, 0.4], AMBER = [1, 0.72, 0.1], RED = [1, 0.2, 0.12], WHITE = [1, 1, 1];
-let shot = SHOTS.room.slice(), shownView = "rack", last = 0, drawn;
+let shot = SHOTS.room.slice(), shownView: ViewName = "rack", last = 0, drawn: string;
 // 物件要疊什麼顏色：紅 = 點錯，黃色閃爍 = 提示，白 = 滑鼠移到上面。綠 = 已點選
-function tint(name, now) {
-  if (name === flash.name && now < flash.until) return RED;
+function tint(name: string, now: number) {
+  if (name === flash.name && now < flash.until!) return RED;
   if (name === "SDS_Holder" ? step === 0 : hinted.includes(name)) return calm.matches || Math.sin(now / 220) > -0.3 ? AMBER : null;
   return picked.includes(name) ? GREEN : name === hover ? WHITE : null;
 }
 // 讓取景範圍剛好放進 #free（扣掉按鈕和標籤卡的空位，位置寫在 style.css），回傳整個畫面要拍的範圍
-function fitFree([left, bottom, right, top]) {
+function fitFree([left, bottom, right, top]: Box) {
   const f = $("free"), m = Math.max((right - left) / Math.max(f.offsetWidth, 60), (top - bottom) / Math.max(f.offsetHeight, 60)); // 1 px 是幾公尺
   const x = (left + right) / 2 - (f.offsetLeft + f.offsetWidth / 2) * m, y = (bottom + top) / 2 + (f.offsetTop + f.offsetHeight / 2) * m;
   return [x, y - stage.clientHeight * m, x + stage.clientWidth * m, y];
 }
-function loop(now) {
+function loop(now: number) {
   requestAnimationFrame(loop);
   const goal = step === 0 ? SHOTS.room : fitFree(SHOTS[view]);
   if (view !== shownView) { shownView = view; resetZoom(); shot = goal.slice(); }
@@ -582,7 +583,7 @@ function loop(now) {
   for (const name in spots) {
     if (spots[name].hidden) continue;
     const r = scene.rect(name);
-    for (const p in r) spots[name].style[p] = r[p].toFixed(3) + "%";
+    for (const p in r) spots[name].style[p as "left"] = r[p as "left"].toFixed(3) + "%";
   }
 }
 
@@ -591,7 +592,7 @@ update();
   if (location.protocol === "file:") throw new Error("請點兩下 start.bat 開啟，直接開 index.html 無法載入場景。");
   const response = await fetch("sds.json");
   if (!response.ok) throw new Error("sds.json 讀取失敗");
-  const data = await response.json();
+  const data: SdsData = await response.json();
   sheet = Object.fromEntries(data.items.map(x => [x.id, x])); note = data.note;
   scene = await loadScene($("c"), ALL.map(c => sheet[c.id].label), done => { $("load-bar").value = done; });
   setLayout(practiceItems());

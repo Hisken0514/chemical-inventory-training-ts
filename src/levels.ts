@@ -1,15 +1,16 @@
 "use strict";
+// 這是原始碼：改完執行 npm run build 產生根目錄的 levels.js，不要直接改那個檔。
 // 關卡選單和第 2 關「圖面找缺失」。圖面規定依據：工廠危險物品申報辦法附圖一、附圖二
 // ===== 想改題目改這裡 =====
 // 第 2 關：state 為 missing（圖上缺少）、there（圖上已有）、no（法規沒要求）
-const MAP_ITEMS = [
+const MAP_ITEMS: [string, string, MapState][] = [
   ["north", "方位", "missing"], ["road", "周邊道路", "there"], ["scale", "比例尺", "missing"], ["staff", "員工名單", "no"],
   ["route", "逃生路線", "missing"], ["legend", "圖例", "there"], ["goods", "危險物品位置", "missing"], ["price", "化學品價格", "no"],
 ];
 // 第 2 關最多可以點錯幾次，超過就沒過關
 const MAP_MISSES = 2;
 // 危險物品代碼：[代碼, 化學品 id, 種類]。代碼由工廠自己編，要和申報表的編號一樣；這裡 A 是易燃液體，B 是氧化性液體
-const CODES = [
+const CODES: [string, string, string][] = [
   ["A-001", "ipa", "易燃液體"],
   ["A-002", "acetone", "易燃液體"],
   ["A-003", "ethanol", "易燃液體"],
@@ -17,7 +18,7 @@ const CODES = [
 ];
 // ==========================
 const FIXED = practiceItems();
-const codesAt = place => CODES.filter(([, id]) => FIXED.some(x => x.chem.id === id && x.view === place)).map(([code]) => code);
+const codesAt = (place: ViewName) => CODES.filter(([, id]) => FIXED.some(x => x.chem.id === id && x.view === place)).map(([code]) => code);
 
 const LEVELS = [
   { id: "practice", name: "第 1 關　現場清點", text: "先看文件，再清點、判斷第幾類和有沒有達到管制量" },
@@ -26,7 +27,7 @@ const LEVELS = [
 // 開始前的任務說明：goal 目標、steps 要做的事、tip 不知道怎麼做時看哪裡
 const HEAD_TIP = "看畫面<b>最上方的提示</b>，會寫現在要做什麼。找不到容器時按「提示」，箭頭會指給你看。";
 const PASS_1 = `${CHEMS.length * SCORED.length} 題答對 ${PASS_SCORE} 題以上就過關。`;
-const BRIEFS = {
+const BRIEFS: Record<string, Brief> = {
   practice: { goal: "清點儲藏室的化學品，判斷哪些要申報。" + PASS_1, tip: HEAD_TIP, steps: [
     "點牆上的 SDS 架，看完安全資料表和法規。",
     "到置物架和鐵桶區，點選指定的化學品，點完按「數好了」。",
@@ -38,21 +39,21 @@ const BRIEFS = {
 };
 // 過關的關卡，過了就一直算過關
 const KEY = "chem-inventory-passed";
-let passed = {};
+let passed: Record<string, boolean> = {};
 try {
-  passed = JSON.parse(localStorage.getItem(KEY)) || {};
+  passed = JSON.parse(localStorage.getItem(KEY)!) || {};
   // 舊版記的是星星，2 顆以上就是過關
-  for (const [id, n] of Object.entries(JSON.parse(localStorage.getItem("chem-inventory-stars")) || {})) if (n >= 2) passed[id] = true;
+  for (const [id, n] of Object.entries<number>(JSON.parse(localStorage.getItem("chem-inventory-stars")!) || {})) if (n >= 2) passed[id] = true;
 } catch { /* 無痕模式存不了，不影響遊戲 */ }
-function passLevel(id) {
+function passLevel(id: string) {
   passed[id] = true;
   try { localStorage.setItem(KEY, JSON.stringify(passed)); } catch { /* 同上 */ }
 }
 
 // last：剛通關時傳入那一關的結果視窗，讓玩家可以回去看
-let lastResult;
+let lastResult: "lv" | "result" | undefined;
 const allPassed = () => LEVELS.every(l => passed[l.id]);
-function openMenu(last) {
+function openMenu(last?: "lv" | "result" | Event): void {
   lastResult = typeof last === "string" ? last : undefined;
   $("menu-clear").hidden = !allPassed();
   $("menu-result").hidden = !lastResult;
@@ -60,23 +61,23 @@ function openMenu(last) {
   $("lv").close(); $("result").close();
   update(); // 從第 2 關回來，上方的文字要換回第 1 關
   $("resume").hidden = !playing();
-  $("menu-close").parentNode.hidden = playing() || step === 0; // 有「繼續」就不用「關閉」；還沒開始就一定要選一關
+  ($("menu-close").parentNode as HTMLElement).hidden = playing() || step === 0; // 有「繼續」就不用「關閉」；還沒開始就一定要選一關
   $("resume").textContent = `繼續上次的清點：${step ? target()?.name : "看文件"}`;
   if (!$("menu").open) $("menu").showModal();
 }
 // 先看任務說明，按確認才開始；這時還沒動到上次的進度，按「選關卡」可以回去接著做
-let briefId;
-function openBrief(id) {
+let briefId: string;
+function openBrief(id: string) {
   const b = BRIEFS[briefId = id];
   $("menu").close(); $("result").close();
-  $("brief-title").textContent = LEVELS.find(l => l.id === id).name;
+  $("brief-title").textContent = LEVELS.find(l => l.id === id)!.name;
   $("brief-goal").textContent = b.goal;
   $("brief-steps").innerHTML = b.steps.map(s => `<li>${s}</li>`).join("");
   $("brief-tip").innerHTML = `<h3>不知道要做什麼？</h3><p>${b.tip}</p>`;
   $("brief").showModal();
-  $("brief").querySelector(".scroll").scrollTop = 0;
+  $("brief").querySelector(".scroll")!.scrollTop = 0;
 }
-function openLevel(id) {
+function openLevel(id: string) {
   $("brief").close();
   if (id !== "map") return start();
   startMap();
@@ -84,15 +85,15 @@ function openLevel(id) {
 }
 
 // ---- 第 2 關：圖面依場景實際位置繪製，1 公尺 = 100 單位，房間 6 × 5 公尺
-const SPOT_NAMES = { rack: "置物架", drums: "鐵桶區", desk: "辦公桌", bin: "廢棄物桶", door: "出入口" };
+const SPOT_NAMES: Record<string, string> = { rack: "置物架", drums: "鐵桶區", desk: "辦公桌", bin: "廢棄物桶", door: "出入口" };
 // fresh：剛補上去的項目，閃幾下讓人看到補在哪裡
 // zones：可以點的框；hint：點錯後用箭頭指出來的框
-function planSvg(has, zones, codes = has.goods, fresh = "", hint = "") {
-  const g = id => `<g${id === fresh ? ' class="fresh"' : ""}>`;
-  const tag = (x, y, list) => list.map((t, i) => `<g><circle cx="${x + i * 86}" cy="${y}" r="8" fill="#d22"/><text x="${x + 12 + i * 86}" y="${y + 7}" class="code">${t}</text></g>`).join("");
+function planSvg(has: Record<string, boolean>, zones: boolean, codes = has.goods, fresh = "", hint = "") {
+  const g = (id: string) => `<g${id === fresh ? ' class="fresh"' : ""}>`;
+  const tag = (x: number, y: number, list: string[]) => list.map((t, i) => `<g><circle cx="${x + i * 86}" cy="${y}" r="8" fill="#d22"/><text x="${x + 12 + i * 86}" y="${y + 7}" class="code">${t}</text></g>`).join("");
   // 小綠人用場景裡的安全門標示，只取左邊的人和門
-  const exit = (x, y, size) => `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 300 300"><image href="scene/textures/exit_sign.png" width="720" height="300"/></svg>`;
-  const zone = (id, x, y, w, h) => `${id === hint ? `<path class="point-here" d="M${x + w / 2 - 22} ${y - 40}h44l-22 34z"/>` : ""}<rect class="zone${id === hint ? " hint" : ""}" data-zone="${id}" role="button" tabindex="0" aria-label="${SPOT_NAMES[id]}" x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/>`;
+  const exit = (x: number, y: number, size: number) => `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 300 300"><image href="scene/textures/exit_sign.png" width="720" height="300"/></svg>`;
+  const zone = (id: string, x: number, y: number, w: number, h: number) => `${id === hint ? `<path class="point-here" d="M${x + w / 2 - 22} ${y - 40}h44l-22 34z"/>` : ""}<rect class="zone${id === hint ? " hint" : ""}" data-zone="${id}" role="button" tabindex="0" aria-label="${SPOT_NAMES[id]}" x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/>`;
   return `<svg class="plan" viewBox="-330 -362 660 716" role="group" aria-label="化學品儲藏室配置圖">
     <defs><marker id="head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#0a7a3c"/></marker></defs>
     <rect x="-330" y="-362" width="660" height="716" fill="#fff"/>
@@ -117,7 +118,7 @@ function planSvg(has, zones, codes = has.goods, fresh = "", hint = "") {
 
 // 選了之後還要在圖上點位置的項目：zone 正確位置、title 題目、clues 提示、why 答對說明
 const TAP = "到圖上點選<b>閃爍的黃色框</b>，只有一個是對的。";
-const PLACE = {
+const PLACE: Record<string, Spot[]> = {
   route: [{ zone: "door", title: "逃生路線要通往哪裡？", why: "逃生路線要通到出入口。",
     clues: ["發生火災時，人要從哪裡離開這個房間？", "找圖上有<b>小綠人</b>標示的地方。"] }],
   goods: [
@@ -128,19 +129,19 @@ const PLACE = {
 };
 // 跳出視窗說明要在圖上點哪一種位置
 function askPlace(done = "") {
-  const all = PLACE[adding], { title, chem, clues } = asking[0];
+  const all = PLACE[adding!], { title, chem, clues } = asking[0];
   hint = "";
   drawMap();
   showGoal({ no: `${done}${all.length > 1 ? `第 ${all.length - asking.length + 1} 個，共 ${all.length} 個` : "在圖上標出位置"}`, title, chem, ok: "確認，到圖上點", steps: [...clues, TAP] });
 }
 // has：已補上的項目；asking：還要在圖上點的位置；adding：正在補的項目；tried：點錯過的項目
-let has, asking, adding, wrong, tried, hint;
+let has: Record<string, boolean>, asking: Spot[], adding: string | undefined, wrong: number, tried: Set<string>, hint: string;
 const complete = () => MAP_ITEMS.every(([id, , state]) => state !== "missing" || has[id]);
 // 說明固定顯示在按鈕上方，不用捲動
-const mapSay = (ok, text) => ($("lv-note").innerHTML = `<b class="${ok ? "good" : "miss"}">${ok ? "答對" : "答錯"}</b>　${text}`);
+const mapSay = (ok: boolean, text: string) => ($("lv-note").innerHTML = `<b class="${ok ? "good" : "miss"}">${ok ? "答對" : "答錯"}</b>　${text}`);
 
 function startMap() {
-  has = {}; asking = []; adding = undefined; hint = ""; wrong = 0; tried = new Set();
+  has = {}; asking = []; adding = undefined; hint = ""; wrong = 0; tried = new Set<string>();
   // 背景是第 1 關的畫面，上方的文字換成這一關
   $("steps").innerHTML = ""; $("goal-title").textContent = "第 2 關　圖面找缺失"; $("goal-text").textContent = "補上配置圖缺少的項目。";
   $("tools").hidden = $("views").hidden = true;
@@ -155,20 +156,20 @@ function startMap() {
   drawMap();
   $("lv-scroll").scrollTop = 0;
 }
-function drawMap(fresh) {
+function drawMap(fresh?: string) {
   $("lv-plan").innerHTML = planSvg(has, asking.length > 0, has.goods || adding === "goods", fresh, hint);
   $("lv-ask").innerHTML = asking.length ? `${asking[0].title}<br>點選閃爍的黃色框。` : complete() ? "配置圖補齊了。" : "圖上缺少什麼？點選項目補上。";
   $("lv-rule").hidden = asking.length > 0 || complete();
-  for (const b of $("lv-body").querySelectorAll("[data-item]")) {
-    const [id, , state] = MAP_ITEMS[b.dataset.item];
+  for (const b of $("lv-body").querySelectorAll<HTMLButtonElement>("[data-item]")) {
+    const [id, , state] = MAP_ITEMS[b.dataset.item as unknown as number];
     b.disabled = asking.length > 0 || !!has[id] || tried.has(id) || complete();
     b.classList.toggle("right", !!has[id]);
     b.classList.toggle("wrong", tried.has(id));
-    b.querySelector("small").textContent = has[id] ? "已補上" : !tried.has(id) ? "" : state === "there" ? "圖上已有" : "不用標";
-    b.setAttribute("aria-pressed", id === adding);
+    b.querySelector("small")!.textContent = has[id] ? "已補上" : !tried.has(id) ? "" : state === "there" ? "圖上已有" : "不用標";
+    b.setAttribute("aria-pressed", (id === adding) as unknown as string);
   }
 }
-function putItem(id, why = "") {
+function putItem(id: string, why = "") {
   has[id] = true; adding = undefined; hint = "";
   drawMap(id);
   // 小手機選項在圖的下面，補上後捲回去，才看得到補在哪裡
@@ -179,8 +180,8 @@ function putItem(id, why = "") {
   $("lv-ok").hidden = false;
   $("lv-ok").textContent = "看結果";
 }
-function mapMiss(text) { wrong++; mapSay(false, text); }
-function tapItem(i) {
+function mapMiss(text: string) { wrong++; mapSay(false, text); }
+function tapItem(i: number) {
   const [id, name, state] = MAP_ITEMS[i];
   if (state !== "missing") {
     tried.add(id);
@@ -193,22 +194,22 @@ function tapItem(i) {
   askPlace();
   $("lv-ask").scrollIntoView({ block: "nearest" });
 }
-function tapZone(zone) {
+function tapZone(zone: string) {
   const { zone: right, why } = asking[0];
   if (zone !== right) {
     hint = right; // 點錯一次就直接用箭頭指出來
     drawMap();
-    $("lv-plan").querySelector(".hint").scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" }); // 橫式手機要捲動才看得到
+    $("lv-plan").querySelector(".hint")!.scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" }); // 橫式手機要捲動才看得到
     return mapMiss(`這裡是${SPOT_NAMES[zone]}。看箭頭指的地方。`);
   }
   asking.shift();
   $("lv-note").textContent = "";
-  if (!asking.length) return putItem(adding, why);
+  if (!asking.length) return putItem(adding!, why);
   askPlace(`答對！${why}`);
 }
 // 過關時跳出通關提示，疊在結果畫面上面；兩關都過了就直接回選關畫面，顯示通關完成
-let clearNext;
-function showClear(id, score) {
+let clearNext: () => void;
+function showClear(id: string, score: string): void {
   if (allPassed()) return openMenu(id === "map" ? "lv" : "result");
   const i = LEVELS.findIndex(l => l.id === id), next = LEVELS[i + 1];
   $("clear-name").textContent = LEVELS[i].name;
@@ -224,7 +225,7 @@ function showMapResult() {
   $("lv-note").textContent = "";
   $("lv-body").innerHTML = `<p class="pass ${pass ? "good" : "miss"}">${passText(pass)}</p><div class="plan-done">${planSvg(has, false)}</div><h3>危險物品代碼</h3>
     <p class="sub">代碼就是申報表上的編號，看到圖上的代碼，就能查到是哪一種化學品。編號由工廠自己依物質種類排，這張圖的 A 是易燃液體，B 是氧化性液體。</p>
-    <table class="code-table"><thead><tr><th>代碼</th><th>化學品</th><th>種類</th><th>放在哪裡</th></tr></thead><tbody>${CODES.map(([code, id, kind]) => `<tr><td>${code}</td><td>${chemOf(id).name}</td><td>${kind}</td><td>${["rack", "drums"].filter(p => codesAt(p).includes(code)).map(p => SPOT_NAMES[p]).join("、")}</td></tr>`).join("")}</tbody></table>
+    <table class="code-table"><thead><tr><th>代碼</th><th>化學品</th><th>種類</th><th>放在哪裡</th></tr></thead><tbody>${CODES.map(([code, id, kind]) => `<tr><td>${code}</td><td>${chemOf(id).name}</td><td>${kind}</td><td>${(["rack", "drums"] as ViewName[]).filter(p => codesAt(p).includes(code)).map(p => SPOT_NAMES[p]).join("、")}</td></tr>`).join("")}</tbody></table>
     <h3>這關的重點</h3><ul class="points">
     <li>配置圖要有<b>方位、比例尺（或實際距離）、圖例、周邊道路</b>。</li>
     <li>危險物品要在圖上標出<b>放置位置</b>，代碼要和申報表的編號一致。</li>
@@ -238,10 +239,10 @@ function showMapResult() {
 }
 
 // ---- 操作
-$("menu-result").onclick = () => { $("menu").close(); $(lastResult).showModal(); };
+$("menu-result").onclick = () => { $("menu").close(); $(lastResult!).showModal(); };
 $("clear-ok").onclick = () => $("clear").close();
 $("clear-next").onclick = () => { $("clear").close(); clearNext(); };
-$("menu-list").onclick = e => { const b = e.target.closest("button"); if (b) openBrief(b.dataset.level); };
+$("menu-list").onclick = e => { const b = (e.target as Element).closest("button"); if (b) openBrief(b.dataset.level!); };
 $("brief-ok").onclick = () => openLevel(briefId);
 $("brief-back").onclick = () => { $("brief").close(); openMenu(); };
 $("brief").addEventListener("cancel", e => { e.preventDefault(); $("brief-back").click(); });
@@ -259,16 +260,16 @@ $("lv-law").onclick = () => {
 };
 $("ref-ok").onclick = () => $("ref").close();
 $("lv-body").onclick = e => {
-  if (e.target.closest("#lv-rule")) {
-    const rule = $("lv-body").querySelector(".lookup");
+  if ((e.target as Element).closest("#lv-rule")) {
+    const rule = $("lv-body").querySelector<HTMLDetailsElement>(".lookup")!;
     rule.open = true;
     return rule.scrollIntoView({ block: "end", behavior: calm.matches ? "auto" : "smooth" });
   }
-  const b = e.target.closest("[data-item],[data-zone]");
+  const b = (e.target as Element).closest<HTMLElement | SVGElement>("[data-item],[data-zone]");
   if (!b) return;
-  if (b.dataset.zone) tapZone(b.dataset.zone); else tapItem(+b.dataset.item);
+  if (b.dataset.zone) tapZone(b.dataset.zone); else tapItem(+b.dataset.item!);
 };
 $("lv-body").addEventListener("keydown", e => {
-  const zone = e.target.closest("[data-zone]");
-  if (zone && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); tapZone(zone.dataset.zone); }
+  const zone = (e.target as Element).closest<SVGElement>("[data-zone]");
+  if (zone && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); tapZone(zone.dataset.zone!); }
 });

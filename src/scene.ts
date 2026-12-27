@@ -1,4 +1,5 @@
 "use strict";
+// 這是原始碼：改完執行 npm run build 產生根目錄的 scene.js，不要直接改那個檔。
 // 原專案 factory-storage-room 的場景與著色器；鏡頭固定、正對牆面，看起來像 2D 平面。
 const STRIDE = 20, SHADOW = 1024;
 const COMMON = `#version 300 es
@@ -79,7 +80,7 @@ void main(){ gl_Position = uVP * uModel * vec4(aPos, 1.0); }`;
 const SFS = COMMON + `void main(){}`;
 
 // 兩個固定畫面：置物架那面牆，和對面的鐵桶區。eye 是鏡頭位置（公尺），dir 是面向 +z 或 -z，plane 是取景平面
-const VIEWS = {
+const VIEWS: Record<ViewName, Camera> = {
   rack: { eye: [1.0, 1.45, -2.2], dir: 1, plane: 2.1 },
   drums: { eye: [0, 1.45, 2.2], dir: -1, plane: -1.8 },
 };
@@ -87,38 +88,38 @@ const VIEWS = {
 const HIDDEN = /^(IBC_|Pallet_Jack|Spill_Pallet_|Drum_|Wood_Pallet_|Office_Chair|Bottle_)/;
 
 // labels 是會用到的標籤貼圖檔名，onProgress 回報載入進度（0 到 1）
-async function loadScene(canvas, labels, onProgress) {
-  const gl = canvas.getContext("webgl2", { antialias: true, powerPreference: "high-performance" });
+async function loadScene(canvas: HTMLCanvasElement, labels: string[], onProgress: (done: number) => void) {
+  const gl = canvas.getContext("webgl2", { antialias: true, powerPreference: "high-performance" })!;
   if (!gl) throw new Error("這個瀏覽器不支援 WebGL2");
   let loaded = 0;
-  const get = async (name, type) => {
+  const get = async (name: string, type: "arrayBuffer" | "json") => {
     const r = await fetch("scene/" + name);
     if (!r.ok) throw new Error(name + " 讀取失敗（" + r.status + "）");
     const data = await r[type]();
     onProgress(++loaded * 0.1);
     return data;
   };
-  const [code, meta, scene] = await Promise.all([get("room.wasm", "arrayBuffer"), get("meta.json", "json"), get("scene.bin", "arrayBuffer")]);
+  const [code, meta, scene]: [ArrayBuffer, Meta, ArrayBuffer] = await Promise.all([get("room.wasm", "arrayBuffer"), get("meta.json", "json"), get("scene.bin", "arrayBuffer")]);
   const { instance } = await WebAssembly.instantiate(code, {});
-  const w = instance.exports;
+  const w = instance.exports as unknown as RoomExports;
   const ptr = w.alloc(scene.byteLength);
   new Uint8Array(w.memory.buffer, ptr, scene.byteLength).set(new Uint8Array(scene));
   if (!w.load(ptr, scene.byteLength)) throw new Error("scene.bin 格式不符");
   w.frame(0, 1, 0, 0, 0);
-  const f32 = (p, n) => new Float32Array(w.memory.buffer, p, n).slice();
+  const f32 = (p: number, n: number) => new Float32Array(w.memory.buffer, p, n).slice();
   const verts = f32(w.verts_ptr(), w.verts_len());
   const inds = new Uint32Array(w.memory.buffer, w.inds_ptr(), w.inds_len()).slice();
   const draw = f32(w.draw_ptr(), w.draw_count() * STRIDE);
   const mats = f32(w.mats_ptr(), 11 * 256);
 
   // 繪製項目 → 物件名稱（順序同 scene.bin 的 part）
-  const v = new DataView(scene), u32 = o => v.getUint32(o, true);
+  const v = new DataView(scene), u32 = (o: number) => v.getUint32(o, true);
   const base = 28 + u32(4) * 44 + u32(8) * 32 + u32(12) * 16;
   const all = Array.from({ length: u32(16) }, (_, i) => ({
     o: i * STRIDE, name: meta.groups[v.getInt32(base + i * 28, true)]?.name ?? "",
-  }));
-  for (const p of all) Object.assign(p, { start: draw[p.o], count: draw[p.o + 1], mat: draw[p.o + 2], m: draw.slice(p.o + 4, p.o + 20) });
-  const texOf = p => meta.textures[mats[p.mat * 11 + 8]];
+  }) as Piece);
+  for (const p of all) Object.assign(p, { start: draw[p.o!], count: draw[p.o! + 1], mat: draw[p.o! + 2], m: draw.slice(p.o! + 4, p.o! + 20) });
+  const texOf = (p: Piece) => meta.textures[mats[p.mat * 11 + 8]];
   const fixed = all.filter(p => !HIDDEN.test(p.name));
 
   // SDS 架原本在左側牆，改掛到置物架旁邊並放大，兩站才能在同一個畫面
@@ -127,26 +128,26 @@ async function loadScene(canvas, labels, onProgress) {
 
   // 鐵桶區的東西只在鐵桶區的畫面畫，不然會擋在置物架的鏡頭前面
   const pallet = all.filter(p => p.name === "Spill_Pallet_SteelDrums"), barrel = all.filter(p => p.name === "Drum_Steel_02");
-  const place = (p, x, y, z, depth = 1) => ({ ...p, only: "drums", m: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, depth, 0, x, y, z, 1]) });
+  const place = (p: Piece, x: number, y: number, z: number, depth = 1): Piece => ({ ...p, only: "drums", m: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, depth, 0, x, y, z, 1]) });
 
   // 換上這一瓶（桶）的標籤和顏色。瓶身、桶身沿用原本的材質只換顏色，存在材質表後面的空位；黑色瓶蓋和鐵圈不變
-  let spare;
-  function dress(p, { label, color }) {
+  let spare: number;
+  function dress(p: Piece, { label, color }: Container): Piece {
     const tex = texOf(p);
-    if (tex?.startsWith("label_")) return { ...p, mat: all.find(q => texOf(q) === label).mat };
+    if (tex?.startsWith("label_")) return { ...p, mat: all.find(q => texOf(q) === label)!.mat };
     if (tex || mats.subarray(p.mat * 11, p.mat * 11 + 3).every(c => c < 0.1)) return p;
     const mat = spare++;
     mats.copyWithin(mat * 11, p.mat * 11, p.mat * 11 + 11);
-    mats.set(color, mat * 11);
+    mats.set(color!, mat * 11);
     return { ...p, mat };
   }
 
   // 擺上這一局的容器：[{ name, label, color }]。Bottle_ 放在場景裡同名瓶子的位置；
   // Drum_ 每兩桶放一個防溢棧板，沿著對面的牆排成一列
-  let parts, boxes;
-  function setItems(list) {
+  let parts: Piece[], boxes: Record<string, Box>;
+  function setItems(list: Container[]) {
     const bottles = list.filter(x => x.name.startsWith("Bottle_")), drums = list.filter(x => x.name.startsWith("Drum_"));
-    const pallets = Math.ceil(drums.length / 2), DRUM_Z = -2.05, palletX = i => (i - (pallets - 1) / 2) * -1.4;
+    const pallets = Math.ceil(drums.length / 2), DRUM_Z = -2.05, palletX = (i: number) => (i - (pallets - 1) / 2) * -1.4;
     spare = 200;
     parts = [...fixed];
     for (const x of bottles) for (const p of all) if (p.name === x.name) parts.push(dress(p, x));
@@ -167,18 +168,18 @@ async function loadScene(canvas, labels, onProgress) {
     drawShadows();
   }
 
-  const compile = (vs, fs) => {
+  const compile = (vs: string, fs: string) => {
     const p = gl.createProgram();
-    for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
-      const s = gl.createShader(type);
+    for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as [number, string][]) {
+      const s = gl.createShader(type)!;
       gl.shaderSource(s, src); gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)!);
       gl.attachShader(p, s);
     }
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    const u = {};
-    return { p, u: n => (n in u ? u[n] : (u[n] = gl.getUniformLocation(p, n))) };
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)!);
+    const u: Record<string, WebGLUniformLocation | null> = {};
+    return { p, u: (n: string) => (n in u ? u[n] : (u[n] = gl.getUniformLocation(p, n))) };
   };
   const main = compile(VS, FS), depth = compile(SVS, SFS);
 
@@ -231,7 +232,7 @@ async function loadScene(canvas, labels, onProgress) {
   });
 
   // 一局裡物件不會移動，陰影擺好時畫一次就夠
-  function drawShadows() {
+  function drawShadows(): void {
     gl.useProgram(depth.p);
     gl.viewport(0, 0, SHADOW, SHADOW);
     gl.enable(gl.POLYGON_OFFSET_FILL);
@@ -264,9 +265,9 @@ async function loadScene(canvas, labels, onProgress) {
   gl.clearColor(0.08, 0.09, 0.1, 1);
 
   // shot = [左, 下, 右, 上]：一定要拍到的範圍（畫面上的左右，公尺），依畫面比例向外補滿
-  let where, view, D, eX, cx, cy, W, H;
+  let where: ViewName, view: Camera, D: number, eX: number, cx: number, cy: number, W: number, H: number;
   // zoom = 放大倍率與偏移（s 倍，x、y 是佔原畫面的比例，y 向上）
-  function aim(name, shot, zoom) {
+  function aim(name: ViewName, shot: Box, zoom: Zoom) {
     where = name; view = VIEWS[name]; D = (view.plane - view.eye[2]) * view.dir; eX = view.eye[0] * view.dir;
     const aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1);
     cx = (shot[0] + shot[2]) / 2; cy = (shot[1] + shot[3]) / 2;
@@ -276,18 +277,18 @@ async function loadScene(canvas, labels, onProgress) {
     cx += zoom.x * W; cy += zoom.y * H; W /= zoom.s; H /= zoom.s;
   }
   // 世界座標 → 畫面百分比
-  const project = (x, y, z) => {
+  const project = (x: number, y: number, z: number) => {
     const s = D / ((z - view.eye[2]) * view.dir);
     return [50 + ((x * view.dir - eX) * s + eX - cx) / W * 100, 50 - ((y - view.eye[1]) * s + view.eye[1] - cy) / H * 100];
   };
-  const rect = name => {
+  const rect = (name: string) => {
     const [x0, y0, x1, y1, z0, z1] = boxes[name], z = view.dir > 0 ? z0 : z1;
     const [a, b] = project(x0, y0, z), [c, t] = project(x1, y1, z), l = Math.min(a, c);
     return { left: l, top: t, width: Math.abs(c - a), height: b - t };
   };
 
   // tint(name) 回傳要疊在物件上的顏色 [r, g, b]，沒有就畫原色
-  function render(tint) {
+  function render(tint: (name: string) => number[] | null | undefined) {
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const pw = Math.round(canvas.clientWidth * dpr), ph = Math.round(canvas.clientHeight * dpr);
     if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }

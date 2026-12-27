@@ -1,4 +1,5 @@
 "use strict";
+// 這是原始碼：改完執行 npm run build 產生根目錄的 law.js，不要直接改那個檔。
 // 法規節錄。<blockquote> 內是「工廠危險物品申報辦法」的原文（113.04.24 修正），只加上 <mark> 標示。
 const LAW_DOC = `
 <div class="law">
