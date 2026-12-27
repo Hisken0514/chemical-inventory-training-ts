@@ -1,3 +1,11 @@
 *.bat text eol=crlf
 *.bin binary
 *.wasm binary
+
+# 原始碼與編譯結果固定用 LF，在 Windows 上重新編譯才不會整個檔案顯示為已修改
+*.ts text eol=lf
+game.js text eol=lf
+levels.js text eol=lf
+law.js text eol=lf
+scene.js text eol=lf
+fullscreen.js text eol=lf

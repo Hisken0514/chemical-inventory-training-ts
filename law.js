@@ -1,0 +1,39 @@
+"use strict";
+// 這是原始碼：改完執行 npm run build 產生根目錄的 law.js，不要直接改那個檔。
+// 法規節錄。<blockquote> 內是「工廠危險物品申報辦法」的原文（113.04.24 修正），只加上 <mark> 標示。
+const LAW_DOC = `
+<div class="law">
+  <h2 id="doc-name">工廠危險物品申報辦法</h2>
+  <p class="sub">經濟部主管（節錄），113 年 4 月 24 日修正。<mark>螢光標示</mark>是和這次清點有關的地方。</p>
+
+  <h3>屬於第幾類？</h3>
+  <p class="point">看安全資料表的危害和閃火點，再對照下面的分類。第一類到第六類就是申報表的範圍代碼 1 到 6。容器上的運輸標示（例如「第 3 類易燃液體」）是另一套分類，不要混用。</p>
+  <blockquote><b>附表二 說明（二）</b>範圍代碼：1.氧化性固體 2.易燃固體 3.發火性液體、發火性固體及禁水性物質 <mark>4.易燃液體</mark> 5.自反應物質及有機過氧化物 <mark>6.氧化性液體</mark> 7.其他經中央主管機關公告者。</blockquote>
+
+  <h3>管制量是多少？</h3>
+  <p class="point">易燃液體用公升算，氧化性液體用公斤算。公斤 = 公升 × 比重。</p>
+  <table>
+    <caption>附表一（節錄）</caption>
+    <thead><tr><th>名稱</th><th>種類</th><th>管制量</th></tr></thead>
+    <tbody>
+      <tr><td>易燃液體</td><td>第一石油類：指<mark>丙酮</mark>、汽油及其他在一大氣壓時，閃火點未達攝氏二十一度者。</td><td>二百公升<br>（非水溶性液體）<br><mark>四百公升</mark><br>（水溶性液體）</td></tr>
+      <tr><td>易燃液體</td><td>酒精類：指一個分子的碳原子數在一到三之間，並含有一個飽和的羥基（含變性酒精）。</td><td><mark>四百公升</mark></td></tr>
+      <tr><td>氧化性液體</td><td>過氧化氫。</td><td><mark>三百公斤</mark></td></tr>
+    </tbody>
+  </table>
+
+  <p class="note"><a href="https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=J0030101" target="_blank" rel="noopener">在全國法規資料庫看完整條文</a></p>
+</div>`;
+// 第 2 關的法規原文（節錄），<mark> 是螢光重點
+const MAP_LAW = `<h2>申報要附的圖面</h2>
+    <h3>要附哪些圖？</h3>
+    <blockquote><b>工廠危險物品申報辦法 第 10 條</b>危險物品之申報內容包括申報單位基本資料，危險物品之範圍、化學文摘社號碼、聯合國編號、中英文名稱、分子式、數量、用途、放置方式及<mark>放置位置（含配置圖，如附圖一）</mark>，其格式如附表二。<br>前項危險物品之申報內容，應一併提供工廠建築物內製造、加工或使用之<mark>機械設備配置圖（如附圖二）</mark>。</blockquote>
+    <h3>危險物品配置圖怎麼畫？</h3>
+    <blockquote><b>附圖一</b>2.需清楚標示<mark>周邊道路、廠區建築物方位、相對位置及危險物品放置位置</mark>。<br>3.廠區建築物為2層以上者，應逐層繪製危險物品放置位置。<br>4.配置圖須註明<mark>廠區實際距離或比例尺、重要圖例、方位</mark>等必要事項。</blockquote>
+    <h3>A-001、B-001 這些代碼是什麼？</h3>
+    <blockquote><b>附圖一 代碼說明</b>A-001、A-002、A-003、B-001為附表二-申報表內危險物品明細資料內<mark>第1欄位編號代碼（可自行依不同物質種類排序）</mark></blockquote>
+    <blockquote><b>附表二 說明（七）</b>同一危險物品存放於不同位置時，應將危險物品明細資料<mark>分別查填</mark>於申報表內。</blockquote>
+    <h3>逃生路線呢？</h3>
+    <p class="point">法規用語是「通道路線」，寫在附圖二的畫法裡；附圖一的官方範例也標了緊急出口。這一關把兩張圖的重點合在一張練習。</p>
+    <blockquote><b>附圖二</b>3.需清楚標示廠區建築物方位、<mark>通道路線示意圖</mark>、機械設備配置範圍示意圖。</blockquote>
+    <p class="note">完整條文和範例圖：<a href="https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=J0030101" target="_blank" rel="noopener">工廠危險物品申報辦法</a></p>`;
